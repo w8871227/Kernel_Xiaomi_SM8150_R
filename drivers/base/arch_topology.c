@@ -17,6 +17,7 @@
 #include <linux/cpu.h>
 #include <linux/cpufreq.h>
 #include <linux/device.h>
+#include <linux/math64.h>
 #include <linux/of.h>
 #include <linux/slab.h>
 #include <linux/string.h>
@@ -342,8 +343,15 @@ static void update_topology_flags_workfn(struct work_struct *work)
 	update_topology = 0;
 }
 
-static u32 capacity_scale;
 static u32 *raw_capacity;
+
+/*
+ * CPUs in a frequency domain share this ratio of their maximum frequency in
+ * MHz, so that a 'capacity-dmips-mhz' value can stay in per-MHz units. It is
+ * filled in by the cpufreq notifier below, and is only 1 until the policies
+ * have been registered.
+ */
+static DEFINE_PER_CPU_READ_MOSTLY(u32, freq_factor) = 1;
 
 static int free_raw_capacity(void)
 {
@@ -355,17 +363,24 @@ static int free_raw_capacity(void)
 
 void topology_normalize_cpu_scale(void)
 {
-	u64 capacity;
+	u64 capacity, capacity_scale;
 	int cpu;
 
 	if (!raw_capacity)
 		return;
 
-	pr_debug("cpu_capacity: capacity_scale=%u\n", capacity_scale);
+	capacity_scale = 1;
+	for_each_possible_cpu(cpu) {
+		capacity = (u64)raw_capacity[cpu] * per_cpu(freq_factor, cpu);
+		capacity_scale = max_t(u64, capacity, capacity_scale);
+	}
+
+	pr_debug("cpu_capacity: capacity_scale=%llu\n", capacity_scale);
 	mutex_lock(&cpu_scale_mutex);
 	for_each_possible_cpu(cpu) {
-		capacity = (raw_capacity[cpu] << SCHED_CAPACITY_SHIFT)
-			/ capacity_scale;
+		capacity = div64_u64(((u64)raw_capacity[cpu] *
+				      per_cpu(freq_factor, cpu)) <<
+				     SCHED_CAPACITY_SHIFT, capacity_scale);
 		topology_set_cpu_scale(cpu, capacity);
 		pr_debug("cpu_capacity: CPU%d cpu_capacity=%lu raw_capacity=%u\n",
 			cpu, topology_get_cpu_scale(NULL, cpu),
@@ -397,7 +412,6 @@ bool __init topology_parse_cpu_capacity(struct device_node *cpu_node, int cpu)
 				return false;
 			}
 		}
-		capacity_scale = max(cpu_capacity, capacity_scale);
 		raw_capacity[cpu] = cpu_capacity;
 		pr_debug("cpu_capacity: %pOF cpu_capacity=%u (raw)\n",
 			cpu_node, raw_capacity[cpu]);
@@ -439,11 +453,8 @@ init_cpu_capacity_callback(struct notifier_block *nb,
 
 	cpumask_andnot(cpus_to_visit, cpus_to_visit, policy->related_cpus);
 
-	for_each_cpu(cpu, policy->related_cpus) {
-		raw_capacity[cpu] = topology_get_cpu_scale(NULL, cpu) *
-				    policy->cpuinfo.max_freq / 1000UL;
-		capacity_scale = max(raw_capacity[cpu], capacity_scale);
-	}
+	for_each_cpu(cpu, policy->related_cpus)
+		per_cpu(freq_factor, cpu) = policy->cpuinfo.max_freq / 1000;
 
 	if (cpumask_empty(cpus_to_visit)) {
 		topology_normalize_cpu_scale();
