@@ -10,6 +10,7 @@
 # Normal rules (sorted alphabetically)
 #
 .*
+!.github/
 *.a
 *.bin
 *.bz2
@@ -133,3 +134,5 @@ Android.bp
 out/
 anykernel/
 build.log
+toolchains/
+dist/

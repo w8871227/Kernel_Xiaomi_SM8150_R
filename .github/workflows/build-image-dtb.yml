@@ -1,0 +1,104 @@
+name: Build Image-dtb
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: '选择要编译的机型'
+        required: true
+        type: choice
+        default: raphael
+        options:
+          - raphael
+          - cepheus
+          - crux
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-dtb-${{ github.ref }}-${{ inputs.device }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ inputs.device }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential flex bison bc libssl-dev libelf-dev \
+            binutils-aarch64-linux-gnu
+          aarch64-linux-gnu-as --version | head -n 1
+          df -h
+
+      - name: Resolve AOSP Clang version
+        id: clang
+        run: |
+          version="$(./build-image-dtb.sh --print-version)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "使用工具链: ${version}"
+
+      - name: Build Image-dtb (${{ inputs.device }})
+        env:
+          CLANG_VERSION: ${{ steps.clang.outputs.version }}
+        run: |
+          set -o pipefail
+          ./build-image-dtb.sh "${{ inputs.device }}" -j"$(nproc)"
+
+      - name: List outputs
+        run: |
+          find dist -type f -name Image-dtb -printf '%p  %s bytes\n' | sort
+
+      - name: Upload Image-dtb
+        uses: actions/upload-artifact@v4
+        with:
+          name: Image-dtb-${{ inputs.device }}
+          path: dist/**/Image-dtb
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ inputs.device }}
+          path: out/*/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Image-dtb 构建结果"
+            echo ""
+            echo "- 机型: \`${{ inputs.device }}\`"
+            echo "- 工具链: \`${{ steps.clang.outputs.version }}\`"
+            echo ""
+            if find dist -type f -name Image-dtb | grep -q .; then
+              echo "| 文件 | 大小 |"
+              echo "| --- | --- |"
+              find dist -type f -name Image-dtb -exec sh -c \
+                'printf "| %s | %s |\n" "$1" "$(du -h "$1" | cut -f1)"' _ {} \;
+            else
+              echo "没有生成产物。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
