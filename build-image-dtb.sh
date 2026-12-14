@@ -35,7 +35,10 @@ OUT_ROOT="$ROOT/out"
 DIST_ROOT="$ROOT/dist"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 CLANG_VERSION="${CLANG_VERSION:-}"
+CLANG_URL="${CLANG_URL:-}"
 CLANG_DIR=""
+CLANG_VERSION_ARG=0
+CLANG_URL_ARG=0
 CLEAN=0
 PRINT_VERSION=0
 TARGETS=()
@@ -52,6 +55,8 @@ usage() {
   -j <N>                 并行任务数（默认 nproc）
   --clang-version <ver>  指定 clang 版本，如 clang-r547379 / r547379 / 547379
                          默认从 AOSP main 分支取最新版本
+  --clang-url <url>      直接使用指定 tarball URL 作为工具链
+                         （如 ZyCromerZ Clang 的 GitHub Release 包）
   --print-version        只打印将要使用的 clang 版本并退出
   --clean                编译前删除所选机型的 out/<device>
   -h, --help             显示帮助
@@ -82,10 +87,38 @@ latest_clang_version() {
 		| tail -n 1
 }
 
+archive_ext() {
+	case "$1" in
+		*.tar.gz|*.tgz)  echo ".tar.gz" ;;
+		*.tar.xz|*.txz)  echo ".tar.xz" ;;
+		*.tar.bz2|*.tbz2) echo ".tar.bz2" ;;
+		*)               echo ".tar.gz" ;;
+	esac
+}
+
+toolchain_name_from_url() {
+	local base="${1##*/}"
+	base="${base%.tar.gz}"
+	base="${base%.tgz}"
+	base="${base%.tar.xz}"
+	base="${base%.txz}"
+	base="${base%.tar.bz2}"
+	base="${base%.tbz2}"
+	printf '%s' "${base//[^A-Za-z0-9._-]/_}"
+}
+
 ensure_toolchain() {
 	local ver="$1"
 	local dir="$TOOLCHAIN_ROOT/$ver"
-	local tgz="$TOOLCHAIN_ROOT/${ver}.tar.gz"
+	local tgz url
+
+	if [[ -n "$CLANG_URL" ]]; then
+		tgz="$TOOLCHAIN_ROOT/${ver}$(archive_ext "$CLANG_URL")"
+		url="$CLANG_URL"
+	else
+		tgz="$TOOLCHAIN_ROOT/${ver}.tar.gz"
+		url="${CLANG_REPO}/+archive/refs/heads/main/${ver}.tar.gz"
+	fi
 
 	if [[ -x "$dir/bin/clang" ]]; then
 		CLANG_DIR="$dir"
@@ -96,9 +129,8 @@ ensure_toolchain() {
 	mkdir -p "$TOOLCHAIN_ROOT"
 
 	if [[ ! -s "$tgz" ]]; then
-		log "下载 AOSP Clang: $ver"
-		curl -fL --retry 3 --retry-all-errors -o "${tgz}.part" \
-			"${CLANG_REPO}/+archive/refs/heads/main/${ver}.tar.gz"
+		log "下载工具链: $url"
+		curl -fL --retry 3 --retry-all-errors -o "${tgz}.part" "$url"
 		mv -f "${tgz}.part" "$tgz"
 	fi
 
@@ -106,11 +138,27 @@ ensure_toolchain() {
 	local tmp="${dir}.tmp.$$"
 	rm -rf "$tmp"
 	mkdir -p "$tmp"
-	tar -xzf "$tgz" -C "$tmp"
+	tar -xf "$tgz" -C "$tmp"
+
+	if [[ ! -x "$tmp/bin/clang" ]]; then
+		local found root
+		found="$(find "$tmp" -maxdepth 4 -type f -path '*/bin/clang' | head -n 1)"
+		[[ -n "$found" ]] || die "压缩包内没有 bin/clang"
+		root="$(dirname "$(dirname "$found")")"
+		if [[ "$root" != "$tmp" ]]; then
+			shopt -s dotglob nullglob
+			mv "$root"/* "$tmp"/ 2>/dev/null || true
+			shopt -u dotglob nullglob
+			rmdir "$root" 2>/dev/null || true
+		fi
+	fi
+
 	rm -rf "$dir"
 	mv "$tmp" "$dir"
 
 	[[ -x "$dir/bin/clang" ]] || die "工具链解压异常，缺少 $dir/bin/clang"
+	[[ -x "$dir/bin/ld.lld" ]] || die "工具链缺少 bin/ld.lld"
+	[[ -x "$dir/bin/llvm-ar" ]] || die "工具链缺少 bin/llvm-ar"
 	CLANG_DIR="$dir"
 }
 
@@ -194,6 +242,13 @@ while [[ $# -gt 0 ]]; do
 		--clang-version)
 			[[ $# -ge 2 ]] || die "--clang-version 需要一个版本参数"
 			CLANG_VERSION="$(normalize_version "$2")"
+			CLANG_VERSION_ARG=1
+			shift 2
+			;;
+		--clang-url)
+			[[ $# -ge 2 ]] || die "--clang-url 需要一个 URL"
+			CLANG_URL="$2"
+			CLANG_URL_ARG=1
 			shift 2
 			;;
 		--print-version)
@@ -226,13 +281,22 @@ if [[ "$PRINT_VERSION" -eq 0 && ${#TARGETS[@]} -eq 0 ]]; then
 	die "缺少机型参数（raphael / cepheus / crux / all）"
 fi
 
-if [[ -z "$CLANG_VERSION" ]]; then
+if [[ "$CLANG_URL_ARG" -eq 1 && "$CLANG_VERSION_ARG" -eq 1 ]]; then
+	die "--clang-url 与 --clang-version 不能同时指定"
+fi
+
+if [[ -n "$CLANG_URL" ]]; then
+	CLANG_VERSION="$(toolchain_name_from_url "$CLANG_URL")"
+	[[ -n "$CLANG_VERSION" ]] || die "无法从 URL 推导工具链名称"
+elif [[ -z "$CLANG_VERSION" ]]; then
 	log "查询 AOSP main 最新 Clang 版本"
 	CLANG_VERSION="$(latest_clang_version)" \
 		|| die "无法获取最新 Clang 版本，请用 --clang-version 指定"
 	[[ -n "$CLANG_VERSION" ]] || die "未解析到 Clang 版本，请用 --clang-version 指定"
+	CLANG_VERSION="$(normalize_version "$CLANG_VERSION")"
+else
+	CLANG_VERSION="$(normalize_version "$CLANG_VERSION")"
 fi
-CLANG_VERSION="$(normalize_version "$CLANG_VERSION")"
 
 if [[ "$PRINT_VERSION" -eq 1 ]]; then
 	echo "$CLANG_VERSION"

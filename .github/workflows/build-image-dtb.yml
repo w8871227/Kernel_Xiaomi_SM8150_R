@@ -32,6 +32,9 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
 
+    env:
+      CLANG_URL: https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,7 +46,7 @@ jobs:
         run: |
           dev='${{ inputs.device }}'
           if [ -z "$dev" ] && [ -f .ci/trigger ]; then
-            dev="$(tr -d '[:space:]' < .ci/trigger)"
+            dev="$(head -n 1 .ci/trigger | tr -d '[:space:]')"
           fi
           case "$dev" in
             raphael|cepheus|crux|all) ;;
@@ -68,7 +71,7 @@ jobs:
           aarch64-linux-gnu-as --version | head -n 1
           df -h
 
-      - name: Resolve AOSP Clang version
+      - name: Resolve Clang toolchain
         id: clang
         run: |
           version="$(./build-image-dtb.sh --print-version)"
