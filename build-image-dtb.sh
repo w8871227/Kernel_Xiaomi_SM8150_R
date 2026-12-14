@@ -173,15 +173,25 @@ export_toolchain_env() {
 
 # 必须通过 make 命令行传入：4.14 的 Makefile 用 "CC = $(CROSS_COMPILE)gcc"
 # 无条件赋值，环境变量会被覆盖。
+if command -v ccache >/dev/null 2>&1; then
+	CC_CMD="ccache clang"
+	HOSTCC_CMD="ccache gcc"
+	export CCACHE_DIR="${CCACHE_DIR:-$HOME/.cache/ccache}"
+	mkdir -p "$CCACHE_DIR"
+else
+	CC_CMD="clang"
+	HOSTCC_CMD="gcc"
+fi
+
 MAKE_TOOL_ARGS=(
-	CC=clang
+	CC="$CC_CMD"
 	LD=ld.lld
 	AR=llvm-ar
 	NM=llvm-nm
 	OBJCOPY=llvm-objcopy
 	OBJDUMP=llvm-objdump
 	STRIP=llvm-strip
-	HOSTCC=gcc
+	HOSTCC="$HOSTCC_CMD"
 	HOSTCXX=g++
 	CROSS_COMPILE="$CROSS_COMPILE"
 	CLANG_TRIPLE="$CLANG_TRIPLE"
@@ -325,12 +335,22 @@ export_toolchain_env
 
 log "工具链: $CLANG_DIR"
 "$CLANG_DIR/bin/clang" --version | head -n 1
+if command -v ccache >/dev/null 2>&1; then
+	log "ccache: 已启用 (CCACHE_DIR=$CCACHE_DIR)"
+else
+	log "ccache: 未安装，使用直接编译"
+fi
 
 for dev in "${TARGETS[@]}"; do
 	build_one "$dev"
 done
 
 echo
+if command -v ccache >/dev/null 2>&1; then
+	log "ccache 统计"
+	ccache -s >&2 || true
+fi
+
 log "全部完成"
 for dev in "${TARGETS[@]}"; do
 	ls -lh "$DIST_ROOT/$dev/$TARGET" 2>/dev/null || true

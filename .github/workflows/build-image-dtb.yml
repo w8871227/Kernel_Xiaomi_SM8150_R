@@ -66,9 +66,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential flex bison bc libssl-dev libelf-dev \
+            build-essential flex bison bc libssl-dev libelf-dev ccache \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
           aarch64-linux-gnu-as --version | head -n 1
+          ccache -M 2G
+          ccache -s
           df -h
 
       - name: Resolve Clang toolchain
@@ -77,6 +79,15 @@ jobs:
           version="$(./build-image-dtb.sh --print-version)"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "使用工具链: ${version}"
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ${{ runner.os }}-kernel-ccache-${{ steps.dev.outputs.device }}-${{ steps.clang.outputs.version }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-kernel-ccache-${{ steps.dev.outputs.device }}-${{ steps.clang.outputs.version }}-
+            ${{ runner.os }}-kernel-ccache-${{ steps.dev.outputs.device }}-
 
       - name: Download Clang toolchain
         env:
