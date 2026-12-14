@@ -41,6 +41,7 @@ CLANG_VERSION_ARG=0
 CLANG_URL_ARG=0
 CLEAN=0
 PRINT_VERSION=0
+PREPARE=0
 TARGETS=()
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*" >&2; }
@@ -58,6 +59,7 @@ usage() {
   --clang-url <url>      直接使用指定 tarball URL 作为工具链
                          （如 ZyCromerZ Clang 的 GitHub Release 包）
   --print-version        只打印将要使用的 clang 版本并退出
+  --download-toolchain   只下载/解压工具链并退出
   --clean                编译前删除所选机型的 out/<device>
   -h, --help             显示帮助
 
@@ -255,6 +257,10 @@ while [[ $# -gt 0 ]]; do
 			PRINT_VERSION=1
 			shift
 			;;
+		--download-toolchain)
+			PREPARE=1
+			shift
+			;;
 		--clean)
 			CLEAN=1
 			shift
@@ -277,7 +283,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
-if [[ "$PRINT_VERSION" -eq 0 && ${#TARGETS[@]} -eq 0 ]]; then
+if [[ "$PRINT_VERSION" -eq 0 && "$PREPARE" -eq 0 && ${#TARGETS[@]} -eq 0 ]]; then
 	die "缺少机型参数（raphael / cepheus / crux / all）"
 fi
 
@@ -300,6 +306,16 @@ fi
 
 if [[ "$PRINT_VERSION" -eq 1 ]]; then
 	echo "$CLANG_VERSION"
+	exit 0
+fi
+
+if [[ "$PREPARE" -eq 1 ]]; then
+	local_tools="curl tar"
+	for t in $local_tools; do
+		command -v "$t" >/dev/null 2>&1 || die "缺少依赖: $t"
+	done
+	ensure_toolchain "$CLANG_VERSION"
+	log "工具链已准备: $CLANG_DIR"
 	exit 0
 fi
 

@@ -78,6 +78,12 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "使用工具链: ${version}"
 
+      - name: Download Clang toolchain
+        env:
+          CLANG_VERSION: ${{ steps.clang.outputs.version }}
+        run: |
+          ./build-image-dtb.sh --download-toolchain
+
       - name: Build Image-dtb (${{ steps.dev.outputs.device }})
         env:
           CLANG_VERSION: ${{ steps.clang.outputs.version }}
