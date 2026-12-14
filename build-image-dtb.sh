@@ -119,16 +119,23 @@ export_toolchain_env() {
 	export ARCH="$ARCH"
 	export CROSS_COMPILE
 	export CLANG_TRIPLE
-	export CC=clang
-	export LD=ld.lld
-	export AR=llvm-ar
-	export NM=llvm-nm
-	export OBJCOPY=llvm-objcopy
-	export OBJDUMP=llvm-objdump
-	export STRIP=llvm-strip
-	export HOSTCC=gcc
-	export HOSTCXX=g++
 }
+
+# 必须通过 make 命令行传入：4.14 的 Makefile 用 "CC = $(CROSS_COMPILE)gcc"
+# 无条件赋值，环境变量会被覆盖。
+MAKE_TOOL_ARGS=(
+	CC=clang
+	LD=ld.lld
+	AR=llvm-ar
+	NM=llvm-nm
+	OBJCOPY=llvm-objcopy
+	OBJDUMP=llvm-objdump
+	STRIP=llvm-strip
+	HOSTCC=gcc
+	HOSTCXX=g++
+	CROSS_COMPILE="$CROSS_COMPILE"
+	CLANG_TRIPLE="$CLANG_TRIPLE"
+)
 
 preflight() {
 	local t
@@ -158,10 +165,10 @@ build_one() {
 	mkdir -p "$out" "$dist"
 
 	log "[$dev] defconfig"
-	make -C "$ROOT" ARCH="$ARCH" O="$out" "${dev}_defconfig"
+	make -C "$ROOT" ARCH="$ARCH" O="$out" "${MAKE_TOOL_ARGS[@]}" "${dev}_defconfig"
 
 	log "[$dev] 编译 $TARGET (-j$JOBS)"
-	if ! make -C "$ROOT" ARCH="$ARCH" O="$out" -j"$JOBS" "$TARGET" 2>&1 \
+	if ! make -C "$ROOT" ARCH="$ARCH" O="$out" "${MAKE_TOOL_ARGS[@]}" -j"$JOBS" "$TARGET" 2>&1 \
 		| tee "$out/build.log"; then
 		die "[$dev] 编译失败，日志: $out/build.log"
 	fi
