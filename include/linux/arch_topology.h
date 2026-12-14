@@ -52,6 +52,13 @@ unsigned long topology_get_max_freq_scale(struct sched_domain *sd, int cpu)
 	return per_cpu(max_freq_scale, cpu);
 }
 
+DECLARE_PER_CPU(unsigned long, arch_min_freq_scale);
+
+static inline unsigned long topology_get_min_freq_scale(int cpu)
+{
+	return per_cpu(arch_min_freq_scale, cpu);
+}
+
 bool topology_scale_freq_invariant(void);
 
 enum scale_freq_source {
@@ -69,5 +76,18 @@ void topology_set_scale_freq_source(struct scale_freq_data *data,
 				    const struct cpumask *cpus);
 void topology_clear_scale_freq_source(enum scale_freq_source source,
 				      const struct cpumask *cpus);
+
+DECLARE_PER_CPU(unsigned long, thermal_pressure);
+
+static inline unsigned long topology_get_thermal_pressure(int cpu)
+{
+	return per_cpu(thermal_pressure, cpu);
+}
+
+void topology_set_thermal_pressure(const struct cpumask *cpus,
+				   unsigned long th_pressure);
+
+void topology_update_thermal_pressure(const struct cpumask *cpus,
+				      unsigned long capped_freq);
 
 #endif /* _LINUX_ARCH_TOPOLOGY_H_ */
