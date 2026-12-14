@@ -40,6 +40,7 @@ int pcibus_to_node(struct pci_bus *bus);
 #include <linux/arch_topology.h>
 
 /* Replace task scheduler's default frequency-invariant accounting */
+#define arch_scale_freq_tick topology_scale_freq_tick
 #define arch_scale_freq_capacity topology_get_freq_scale
 
 /* Replace task scheduler's default max-frequency-invariant accounting */
