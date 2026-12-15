@@ -16,6 +16,7 @@ on:
   push:
     branches:
       - VK-VI
+      - walt/align-4.19
     paths:
       - '.ci/trigger'
 
