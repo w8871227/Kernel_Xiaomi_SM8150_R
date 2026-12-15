@@ -88,3 +88,21 @@
 #endif
 
 #endif	/* _LINUX_BUILD_BUG_H */
+
+#ifndef static_assert
+/**
+ * static_assert - check integer constant expression at build time
+ *
+ * static_assert() is a wrapper for the C11 _Static_assert, with a
+ * little macro magic to make the message optional (defaulting to the
+ * stringification of the tested expression).
+ *
+ * Contrary to BUILD_BUG_ON(), static_assert() can be used at global
+ * scope, but does not yet support header inclusion. Both are however
+ * compile-time assertions.
+ *
+ * See also: BUILD_BUG_ON(), BUILD_BUG_ON_MSG(), BUILD_BUG().
+ */
+#define static_assert(expr, ...) __static_assert(expr, ##__VA_ARGS__, #expr)
+#define __static_assert(expr, msg, ...) _Static_assert(expr, msg)
+#endif

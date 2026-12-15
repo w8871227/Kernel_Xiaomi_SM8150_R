@@ -262,6 +262,26 @@ static void flush_smp_call_function_queue(bool warn_cpu_offline)
 }
 
 /*
+ * flush_smp_call_function_from_idle - Flush pending CSDs before going idle.
+ *
+ * The idle path must not sleep, so this is a lightweight variant of
+ * flush_smp_call_function_queue() that only runs when something is actually
+ * queued and never leaves the RCU extended quiescent state for longer than
+ * the flush itself.
+ */
+void flush_smp_call_function_from_idle(void)
+{
+	unsigned long flags;
+
+	if (llist_empty(this_cpu_ptr(&call_single_queue)))
+		return;
+
+	local_irq_save(flags);
+	flush_smp_call_function_queue(true);
+	local_irq_restore(flags);
+}
+
+/*
  * smp_call_function_single - Run a function on a specific CPU
  * @func: The function to run. This must be fast and non-blocking.
  * @info: An arbitrary pointer to pass to the function.

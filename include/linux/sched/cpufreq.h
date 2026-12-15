@@ -30,12 +30,33 @@ void cpufreq_add_update_util_hook(int cpu, struct update_util_data *data,
                        void (*func)(struct update_util_data *data, u64 time,
 				    unsigned int flags));
 void cpufreq_remove_update_util_hook(int cpu);
-bool cpufreq_can_do_remote_dvfs(struct cpufreq_policy *policy);
+bool cpufreq_this_cpu_can_update(struct cpufreq_policy *policy);
+
+/*
+ * cpufreq_can_do_remote_dvfs() was renamed upstream; this tree's cpufreq
+ * governors still use the old name for the very same check.
+ */
+#define cpufreq_can_do_remote_dvfs(policy) cpufreq_this_cpu_can_update(policy)
+
+static inline unsigned long map_util_freq(unsigned long util,
+					unsigned long freq, unsigned long cap)
+{
+	return freq * util / cap;
+}
 
 static inline unsigned long map_util_perf(unsigned long util)
 {
 	return util + (util >> 2);
 }
+#else /* !CONFIG_CPU_FREQ */
+
+static inline bool cpufreq_this_cpu_can_update(struct cpufreq_policy *policy)
+{
+	return false;
+}
+
+#define cpufreq_can_do_remote_dvfs(policy)	false
+
 #endif /* CONFIG_CPU_FREQ */
 
 #endif /* _LINUX_SCHED_CPUFREQ_H */

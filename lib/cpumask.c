@@ -227,3 +227,36 @@ unsigned int cpumask_local_spread(unsigned int i, int node)
 	BUG();
 }
 EXPORT_SYMBOL(cpumask_local_spread);
+
+static DEFINE_PER_CPU(int, distribute_cpu_mask_prev);
+
+/**
+ * cpumask_any_and_distribute - select first cpu from mask1 & mask2.
+ * Preferred instead of cpumask_any_and(), to improve performance
+ * for multiple CPUs doing the same cpumask_*and for
+ * different mask2 'restricting' masks.
+ *
+ * The idea here is that, if a cpumask_modify() function is called
+ * again in the same loop then each of the CPUs in the mask will end
+ * up processing the work on a different cpu.  In general, though,
+ * this just avoids so many decisions hitting the first cpu w/o
+ * regard to how any one cpu's usage changes over time.
+ */
+int cpumask_any_and_distribute(const struct cpumask *src1p,
+			       const struct cpumask *src2p)
+{
+	int next, prev;
+
+	/* NOTE: our first selection will skip 0. */
+	prev = __this_cpu_read(distribute_cpu_mask_prev);
+
+	next = cpumask_next_and(prev, src1p, src2p);
+	if (next >= nr_cpu_ids)
+		next = cpumask_first_and(src1p, src2p);
+
+	if (next < nr_cpu_ids)
+		__this_cpu_write(distribute_cpu_mask_prev, next);
+
+	return next;
+}
+EXPORT_SYMBOL(cpumask_any_and_distribute);

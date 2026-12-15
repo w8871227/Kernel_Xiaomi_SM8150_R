@@ -94,11 +94,13 @@ extern struct cpumask __cpu_possible_mask;
 extern struct cpumask __cpu_online_mask;
 extern struct cpumask __cpu_present_mask;
 extern struct cpumask __cpu_active_mask;
+extern struct cpumask __cpu_dying_mask;
 extern struct cpumask __cpu_isolated_mask;
 #define cpu_possible_mask ((const struct cpumask *)&__cpu_possible_mask)
 #define cpu_online_mask   ((const struct cpumask *)&__cpu_online_mask)
 #define cpu_present_mask  ((const struct cpumask *)&__cpu_present_mask)
 #define cpu_active_mask   ((const struct cpumask *)&__cpu_active_mask)
+#define cpu_dying_mask    ((const struct cpumask *)&__cpu_dying_mask)
 #define cpu_isolated_mask ((const struct cpumask *)&__cpu_isolated_mask)
 extern const struct cpumask *const cpu_lp_mask;
 extern const struct cpumask *const cpu_perf_mask;
@@ -121,6 +123,7 @@ extern const struct cpumask *const cpu_prime_mask;
 #define cpu_possible(cpu)	cpumask_test_cpu((cpu), cpu_possible_mask)
 #define cpu_present(cpu)	cpumask_test_cpu((cpu), cpu_present_mask)
 #define cpu_active(cpu)		cpumask_test_cpu((cpu), cpu_active_mask)
+#define cpu_dying(cpu)		cpumask_test_cpu((cpu), cpu_dying_mask)
 #define cpu_isolated(cpu)	cpumask_test_cpu((cpu), cpu_isolated_mask)
 #else
 #define num_online_cpus()	1U
@@ -133,6 +136,7 @@ extern const struct cpumask *const cpu_prime_mask;
 #define cpu_possible(cpu)	((cpu) == 0)
 #define cpu_present(cpu)	((cpu) == 0)
 #define cpu_active(cpu)		((cpu) == 0)
+#define cpu_dying(cpu)		(false)
 #define cpu_isolated(cpu)	((cpu) != 0)
 #endif
 
@@ -599,6 +603,21 @@ static inline void cpumask_copy(struct cpumask *dstp,
 #define cpumask_any_and(mask1, mask2) cpumask_first_and((mask1), (mask2))
 
 /**
+ * cpumask_any_and_distribute - select first cpu from mask1 & mask2.
+ * Preferred instead of cpumask_any_and(), to improve performance
+ * for multiple CPUs doing the same cpumask_*and for
+ * different mask2 'restricting' masks.
+ *
+ * The idea here is that, if a cpumask_modify() function is called
+ * again in the same loop then each of the CPUs in the mask will end
+ * up processing the work on a different cpu.  In general, though,
+ * this just avoids so many decisions hitting the first cpu w/o
+ * regard to how any one cpu's usage changes over time.
+ */
+int cpumask_any_and_distribute(const struct cpumask *src1p,
+			       const struct cpumask *src2p);
+
+/**
  * cpumask_of - the cpumask containing just a given cpu
  * @cpu: the cpu (<= nr_cpu_ids)
  */
@@ -832,6 +851,15 @@ set_cpu_active(unsigned int cpu, bool active)
 		cpumask_set_cpu(cpu, &__cpu_active_mask);
 	else
 		cpumask_clear_cpu(cpu, &__cpu_active_mask);
+}
+
+static inline void
+set_cpu_dying(unsigned int cpu, bool dying)
+{
+	if (dying)
+		cpumask_set_cpu(cpu, &__cpu_dying_mask);
+	else
+		cpumask_clear_cpu(cpu, &__cpu_dying_mask);
 }
 
 static inline void
