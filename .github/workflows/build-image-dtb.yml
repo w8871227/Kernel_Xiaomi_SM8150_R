@@ -16,6 +16,7 @@ on:
   push:
     branches:
       - VK-VI
+      - sched/upstream-fixes
     paths:
       - '.ci/trigger'
 
