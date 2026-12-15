@@ -11148,6 +11148,25 @@ static struct rq *find_busiest_queue(struct lb_env *env,
 	unsigned long busiest_load = 0, busiest_capacity = 1;
 	int i, done = 0;
 
+#ifdef CONFIG_SCHED_WALT
+	/*
+	 * Let WALT pick the busiest CPU of the group: it ranks CPUs by
+	 * cumulative_runnable_avg_scaled and takes big tasks into account,
+	 * which the load based selection below does not.
+	 *
+	 * Misfit groups are left to the code below. A misfit task is a
+	 * running task that does not fit its CPU; picking the CPU with the
+	 * largest misfit_task_load is what drives the active upmigration,
+	 * and WALT's own misfit handling lives in the tick path instead.
+	 */
+	if (env->src_grp_type != group_misfit_task) {
+		walt_find_busiest_queue(env->dst_cpu, group, env->cpus,
+					&busiest, &done);
+		if (done)
+			return busiest;
+	}
+#endif
+
 	for_each_cpu_and(i, sched_group_span(group), env->cpus) {
 		unsigned long capacity, wl;
 		enum fbq_type rt;
