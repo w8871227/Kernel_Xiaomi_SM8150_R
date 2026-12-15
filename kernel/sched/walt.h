@@ -76,8 +76,6 @@ extern void walt_find_busiest_queue(int dst_cpu,
 				    struct cpumask *env_cpus,
 				    struct rq **busiest, int *done);
 
-extern bool walt_balance_rt(struct rq *rq);
-
 extern void update_task_ravg(struct task_struct *p, struct rq *rq, int event,
 						u64 wallclock, u64 irqtime);
 
@@ -461,8 +459,6 @@ static int in_sched_bug;
 #else /* CONFIG_SCHED_WALT */
 
 static inline void walt_sched_init_rq(struct rq *rq) { }
-
-static inline bool walt_balance_rt(struct rq *rq) { return false; }
 
 static inline void walt_rotate_work_init(void) { }
 static inline void walt_rotation_checkpoint(int nr_big) { }
