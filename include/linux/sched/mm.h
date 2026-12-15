@@ -82,6 +82,12 @@ static inline bool mmget_still_valid(struct mm_struct *mm)
 	return likely(!mm->core_state);
 }
 
+/*
+ * Upstream defers __mmdrop() to a RCU callback through mm::delayed_drop.
+ * This tree frees the mm directly, so the delayed variant is an alias.
+ */
+#define mmdrop_delayed	mmdrop
+
 /**
  * mmget() - Pin the address space associated with a &struct mm_struct.
  * @mm: The address space to pin.

@@ -8,11 +8,12 @@
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
  */
+ 
 #include <linux/cpufreq.h>
 
 #include "sched.h"
 
-DEFINE_PER_CPU(struct update_util_data *, cpufreq_update_util_data);
+DEFINE_PER_CPU(struct update_util_data __rcu *, cpufreq_update_util_data);
 
 /**
  * cpufreq_add_update_util_hook - Populate the CPU's update_util_data pointer.
@@ -64,7 +65,7 @@ void cpufreq_remove_update_util_hook(int cpu)
 EXPORT_SYMBOL_GPL(cpufreq_remove_update_util_hook);
 
 /**
- * cpufreq_can_do_remote_dvfs - Check if cpufreq policy can be updated.
+ * cpufreq_this_cpu_can_update - Check if cpufreq policy can be updated.
  * @policy: cpufreq policy to check.
  *
  * Return 'true' if:
@@ -72,7 +73,7 @@ EXPORT_SYMBOL_GPL(cpufreq_remove_update_util_hook);
  * - dvfs_possible_from_any_cpu is set in @policy and the local CPU is not going
  *   offline (in which case it is not expected to run cpufreq updates any more).
  */
-bool cpufreq_can_do_remote_dvfs(struct cpufreq_policy *policy)
+bool cpufreq_this_cpu_can_update(struct cpufreq_policy *policy)
 {
 	return cpumask_test_cpu(smp_processor_id(), policy->cpus) ||
 		(policy->dvfs_possible_from_any_cpu &&

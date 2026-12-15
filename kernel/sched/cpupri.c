@@ -27,13 +27,12 @@
  *  of the License.
  */
 
-#include "android.h"
-
 #include <linux/gfp.h>
 #include <linux/sched.h>
 #include <linux/sched/rt.h>
 #include <linux/slab.h>
 #include "cpupri.h"
+#include "sched.h"
 
 /* Convert between a 140 based task->prio, and our 102 based cpupri */
 static int convert_prio(int prio)
@@ -50,27 +49,6 @@ static int convert_prio(int prio)
 		cpupri = MAX_RT_PRIO - prio + 1;
 
 	return cpupri;
-}
-
-/**
- * drop_nopreempt_cpus - remove a cpu from the mask if it is likely
- *			 non-preemptible
- * @lowest_mask: mask with selected CPUs (non-NULL)
- */
-static void
-drop_nopreempt_cpus(struct cpumask *lowest_mask)
-{
-	unsigned int cpu = cpumask_first(lowest_mask);
-
-	while (cpu < nr_cpu_ids) {
-		/* unlocked access */
-		struct task_struct *task = READ_ONCE(cpu_rq(cpu)->curr);
-
-		if (task_may_not_preempt(task, cpu))
-			cpumask_clear_cpu(cpu, lowest_mask);
-
-		cpu = cpumask_next(cpu, lowest_mask);
-	}
 }
 
 static inline int __cpupri_find(struct cpupri *cp, struct task_struct *p,
@@ -154,13 +132,10 @@ int cpupri_find_fitness(struct cpupri *cp, struct task_struct *p,
 		bool (*fitness_fn)(struct task_struct *p, int cpu))
 {
 	int task_pri = convert_prio(p->prio);
-	int best_unfit_idx = -1;
-	int idx = 0, cpu;
-	bool drop_nopreempts = task_pri <= MAX_RT_PRIO;
+	int idx, cpu;
 
 	BUG_ON(task_pri >= CPUPRI_NR_PRIORITIES);
 
-retry:
 	for (idx = 0; idx < task_pri; idx++) {
 
 		if (!__cpupri_find(cp, p, lowest_mask, idx))
@@ -179,46 +154,15 @@ retry:
 		 * If no CPU at the current priority can fit the task
 		 * continue looking
 		 */
-
-		smp_rmb();
-
-		if (cpumask_empty(lowest_mask)) {
-			if (drop_nopreempts)
-				drop_nopreempt_cpus(lowest_mask);
-
-			/*
-			 * Store our fallback priority in case we
-			 * didn't find a fitting CPU
-			 */
-			if (best_unfit_idx == -1)
-				best_unfit_idx = idx;
-
+		if (cpumask_empty(lowest_mask))
 			continue;
-		}
 
 		return 1;
 	}
 
 	/*
-	 * If we can't find any non-preemptible cpu's, retry so we can
-	 * find the lowest priority target and avoid priority inversion.
-	 */
-	if (drop_nopreempts) {
-		drop_nopreempts = false;
-		goto retry;
-	}
-
-	/*
-	 * If we failed to find a fitting lowest_mask, make sure we fall back
-	 * to the last known unfitting lowest_mask.
-	 *
-	 * Note that the map of the recorded idx might have changed since then,
-	 * so we must ensure to do the full dance to make sure that level still
-	 * holds a valid lowest_mask.
-	 *
-	 * As per above, the map could have been concurrently emptied while we
-	 * were busy searching for a fitting lowest_mask at the other priority
-	 * levels.
+	 * If we failed to find a fitting lowest_mask, kick off a new search
+	 * but without taking into account any fitness criteria this time.
 	 *
 	 * This rule favours honouring priority over fitting the task in the
 	 * correct CPU (Capacity Awareness being the only user now).
@@ -233,8 +177,8 @@ retry:
 	 * must do proper RT planning to avoid overloading the system if they
 	 * really care.
 	 */
-	if (best_unfit_idx != -1)
-		return __cpupri_find(cp, p, lowest_mask, best_unfit_idx);
+	if (fitness_fn)
+		return cpupri_find(cp, p, lowest_mask);
 
 	return 0;
 }
@@ -348,15 +292,6 @@ cleanup:
  * cpupri_cleanup - clean up the cpupri structure
  * @cp: The cpupri context
  */
-void cpupri_cleanup(struct cpupri *cp)
-{
-	int i;
-
-	kfree(cp->cpu_to_pri);
-	for (i = 0; i < CPUPRI_NR_PRIORITIES; i++)
-		free_cpumask_var(cp->pri_to_cpu[i].mask);
-}
-
 /*
  * cpupri_check_rt - check if CPU has a RT task
  * should be called from rcu-sched read section.
@@ -366,4 +301,13 @@ bool cpupri_check_rt(void)
 	int cpu = raw_smp_processor_id();
 
 	return cpu_rq(cpu)->rd->cpupri.cpu_to_pri[cpu] > CPUPRI_NORMAL;
+}
+
+void cpupri_cleanup(struct cpupri *cp)
+{
+	int i;
+
+	kfree(cp->cpu_to_pri);
+	for (i = 0; i < CPUPRI_NR_PRIORITIES; i++)
+		free_cpumask_var(cp->pri_to_cpu[i].mask);
 }
