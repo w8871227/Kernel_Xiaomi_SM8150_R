@@ -3931,6 +3931,80 @@ static inline unsigned long walt_lb_cpu_util(int cpu)
 	return rq->walt_stats.cumulative_runnable_avg_scaled;
 }
 
+static inline int has_pushable_tasks(struct rq *rq)
+{
+	return !plist_head_empty(&rq->rt.pushable_tasks);
+}
+
+#define WALT_RT_PULL_THRESHOLD_NS	250000
+/*
+ * A CPU that could not push its RT task to any other CPU leaves it on the
+ * pushable list. Pull such a task to this CPU, which is about to go idle.
+ *
+ * Tasks that were woken up very recently are skipped: the wakeup path or the
+ * RT balancer is likely to place them shortly, and stealing them here would
+ * only add cache misses.
+ */
+bool walt_balance_rt(struct rq *this_rq)
+{
+	int i, this_cpu = this_rq->cpu, src_cpu = this_cpu;
+	struct rq *src_rq;
+	struct task_struct *p;
+	bool pulled = false;
+	u64 wallclock;
+
+	/* can't help if this has a runnable RT */
+	if (rt_rq_is_runnable(&this_rq->rt))
+		return false;
+
+	/* check if any CPU has a pushable RT task */
+	for_each_possible_cpu(i) {
+		if (!has_pushable_tasks(cpu_rq(i)))
+			continue;
+
+		src_cpu = i;
+		break;
+	}
+
+	if (src_cpu == this_cpu)
+		return false;
+
+	src_rq = cpu_rq(src_cpu);
+	double_lock_balance(this_rq, src_rq);
+
+	/* lock is dropped, so check again */
+	if (rt_rq_is_runnable(&this_rq->rt))
+		goto unlock;
+
+	p = pick_highest_pushable_task(src_rq, this_cpu);
+
+	if (!p)
+		goto unlock;
+
+	if (!cpumask_test_cpu(this_cpu, &p->cpus_allowed))
+		goto unlock;
+
+	/*
+	 * Use rq->clock directly instead of rq_clock() since
+	 * rq->clock was updated recently in the __schedule() ->
+	 * pick_next_task() callpath. Time lost in grabbing rq locks
+	 * will likely be corrected via max.
+	 */
+	wallclock = max(this_rq->clock, src_rq->clock);
+
+	if (wallclock > p->last_wake_ts &&
+			wallclock - p->last_wake_ts < WALT_RT_PULL_THRESHOLD_NS)
+		goto unlock;
+
+	pulled = true;
+	deactivate_task(src_rq, p, 0);
+	set_task_cpu(p, this_cpu);
+	activate_task(this_rq, p, 0);
+unlock:
+	double_unlock_balance(this_rq, src_rq);
+	return pulled;
+}
+
 static inline bool need_active_lb(struct task_struct *p, int dst_cpu,
 				  int src_cpu)
 {

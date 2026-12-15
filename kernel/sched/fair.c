@@ -11787,6 +11787,18 @@ static int idle_balance(struct rq *this_rq, struct rq_flags *rf)
 	 */
 	rq_unpin_lock(this_rq, rf);
 
+#ifdef CONFIG_SCHED_WALT
+	/*
+	 * An RT task that could not be pushed to any other CPU is still on
+	 * its rq's pushable list. Pull it here, now that we are about to go
+	 * idle, instead of waiting for the next periodic balance.
+	 */
+	if (walt_balance_rt(this_rq)) {
+		pulled_task = 1;
+		goto out;
+	}
+#endif
+
 	if (avg_idle < sysctl_sched_migration_cost ||
 	    !READ_ONCE(this_rq->rd->overload)) {
 		rcu_read_lock();
