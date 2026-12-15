@@ -1033,12 +1033,12 @@ void tick_nohz_idle_enter(void)
 	WARN_ON_ONCE(irqs_disabled());
 
 	/*
-	 * Update the idle state in the scheduler domain hierarchy
-	 * when tick_nohz_stop_tick() is called from the idle loop.
+	 * Update the idle state in the scheduler domain hierarchy.
 	 * State will be updated to busy during the first busy tick after
-	 * exiting idle.
+	 * exiting idle. The B-stack nohz code owns this bookkeeping and
+	 * marks the domain idle from nohz_balance_enter_idle() below,
+	 * which tick_nohz_stop_tick() reaches once the tick is stopped.
 	 */
-	set_cpu_sd_state_idle();
 
 	local_irq_disable();
 

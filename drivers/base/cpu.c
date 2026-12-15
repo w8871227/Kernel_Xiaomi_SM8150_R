@@ -209,6 +209,13 @@ static struct attribute_group cpu_isolated_attr_group = {
 
 #endif
 
+/*
+ * /sys/devices/system/cpu/cpuN/sched_load_boost is a userspace ABI of this
+ * tree. Its original consumer was the WALT scheduler, which is gone, so the
+ * per-cpu value is now defined here and simply carries the last write.
+ */
+DEFINE_PER_CPU_READ_MOSTLY(int, sched_load_boost);
+
 static ssize_t show_sched_load_boost(struct device *dev,
 				struct device_attribute *attr, char *buf)
 {
