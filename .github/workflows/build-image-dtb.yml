@@ -62,8 +62,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential flex bison bc libssl-dev libelf-dev ccache \
+            cpio xz-utils \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
           aarch64-linux-gnu-as --version | head -n 1
+          cpio --version | head -n 1
+          xz --version | head -n 1
           ccache -M 2G
           ccache -s
           df -h
