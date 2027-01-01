@@ -94,7 +94,6 @@ obj-$(CONFIG_TASK_DELAY_ACCT) += delayacct.o
 obj-$(CONFIG_TASKSTATS) += taskstats.o tsacct.o
 obj-$(CONFIG_TRACEPOINTS) += tracepoint.o
 obj-$(CONFIG_LATENCYTOP) += latencytop.o
-obj-$(CONFIG_ELFCORE) += elfcore.o
 obj-$(CONFIG_FUNCTION_TRACER) += trace/
 obj-$(CONFIG_TRACING) += trace/
 obj-$(CONFIG_TRACE_CLOCK) += trace/
@@ -120,7 +119,18 @@ obj-$(CONFIG_HAS_IOMEM) += memremap.o
 $(obj)/configs.o: $(obj)/config_data.h
 
 targets += config_data.gz
-$(obj)/config_data.gz: $(KCONFIG_CONFIG) FORCE
+
+ifeq ($(CONFIG_MACH_XIAOMI_CEPHEUS),y)
+$(obj)/config_data.gz: arch/arm64/configs/cepheus_stock_defconfig FORCE
+endif
+
+ifeq ($(CONFIG_MACH_XIAOMI_CRUX),y)
+$(obj)/config_data.gz: arch/arm64/configs/crux_stock_defconfig FORCE
+endif
+
+ifeq ($(CONFIG_MACH_XIAOMI_RAPHAEL),y)
+$(obj)/config_data.gz: arch/arm64/configs/raphael_stock_defconfig FORCE
+endif
 	$(call if_changed,gzip)
 
       filechk_ikconfiggz = (echo "static const char kernel_config_data[] __used = MAGIC_START"; cat $< | scripts/basic/bin2c; echo "MAGIC_END;")
