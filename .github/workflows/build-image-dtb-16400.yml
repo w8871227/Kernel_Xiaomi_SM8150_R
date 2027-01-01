@@ -1,0 +1,168 @@
+name: Build Image-dtb (CAF 16400)
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: '选择要编译的机型 (CAF 16400)'
+        required: true
+        type: choice
+        default: raphael
+        options:
+          - raphael
+          - cepheus
+          - crux
+          - all
+  push:
+    branches:
+      - VK-VI
+    paths:
+      - '.ci/trigger-16400'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-dtb-16400-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Image-dtb (16400)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    env:
+      CLANG_URL: https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz
+      KERNEL_REF: caf-16400
+      SUKISU_REPO: SukiSU-Nova/SukiSU-Nova
+      SUKISU_REF: builtin
+
+    steps:
+      - name: Checkout CI scripts (VK-VI)
+        uses: actions/checkout@v7
+        with:
+          ref: VK-VI
+          fetch-depth: 1
+          path: ci
+
+      - name: Checkout kernel (caf-16400)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.KERNEL_REF }}
+          fetch-depth: 1
+          path: src
+
+      - name: Checkout SukiSU-Nova (builtin)
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.SUKISU_REPO }}
+          ref: ${{ env.SUKISU_REF }}
+          fetch-depth: 1
+          path: KernelSU
+
+      - name: Resolve device
+        id: dev
+        run: |
+          dev='${{ inputs.device }}'
+          if [ -z "$dev" ] && [ -f ci/.ci/trigger-16400 ]; then
+            dev="$(head -n 1 ci/.ci/trigger-16400 | tr -d '[:space:]')"
+          fi
+          case "$dev" in
+            raphael|cepheus|crux|all) ;;
+            *) echo "无效机型: '$dev'" >&2; exit 1 ;;
+          esac
+          echo "device=${dev}" >> "$GITHUB_OUTPUT"
+          echo "机型: ${dev} (源码分支: ${KERNEL_REF})"
+
+      - name: Prepare kernel tree
+        run: |
+          cp ci/build-image-dtb.sh src/build-image-dtb.sh
+          chmod +x src/build-image-dtb.sh
+          # drivers/kernelsu 符号链接指向 ../../KernelSU/kernel
+          ls -l src/drivers/kernelsu
+          git -C KernelSU apply ../ci/.ci/sukisu-nova-builtin-4.14-compat.patch
+          echo "KernelSU: $(git -C KernelSU rev-parse --short HEAD)"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential flex bison bc libssl-dev libelf-dev ccache \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          aarch64-linux-gnu-as --version | head -n 1
+          ccache -M 2G
+          ccache -s
+          df -h
+
+      - name: Resolve Clang toolchain
+        id: clang
+        run: |
+          version="$(cd src && ./build-image-dtb.sh --print-version)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "使用工具链: ${version}"
+
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ${{ runner.os }}-kernel-16400-ccache-${{ steps.dev.outputs.device }}-${{ steps.clang.outputs.version }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-kernel-16400-ccache-${{ steps.dev.outputs.device }}-${{ steps.clang.outputs.version }}-
+            ${{ runner.os }}-kernel-16400-ccache-${{ steps.dev.outputs.device }}-
+
+      - name: Download Clang toolchain
+        env:
+          CLANG_VERSION: ${{ steps.clang.outputs.version }}
+        run: |
+          cd src
+          ./build-image-dtb.sh --download-toolchain
+
+      - name: Build Image-dtb (${{ steps.dev.outputs.device }})
+        env:
+          CLANG_VERSION: ${{ steps.clang.outputs.version }}
+        run: |
+          set -o pipefail
+          cd src
+          ./build-image-dtb.sh "${{ steps.dev.outputs.device }}" -j"$(nproc)"
+
+      - name: List outputs
+        run: |
+          find src/dist -type f -name Image-dtb -printf '%p  %s bytes\n' | sort
+
+      - name: Upload Image-dtb
+        uses: actions/upload-artifact@v7
+        with:
+          name: Image-dtb-16400-${{ steps.dev.outputs.device }}
+          path: src/dist/**/Image-dtb
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-logs-16400-${{ steps.dev.outputs.device }}
+          path: src/out/*/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Image-dtb 构建结果 (CAF 16400)"
+            echo ""
+            echo "- 机型: \`${{ steps.dev.outputs.device }}\`"
+            echo "- 源码分支: \`caf-16400\`"
+            echo "- 工具链: \`${{ steps.clang.outputs.version }}\`"
+            echo ""
+            if find src/dist -type f -name Image-dtb | grep -q .; then
+              echo "| 文件 | 大小 |"
+              echo "| --- | --- |"
+              find src/dist -type f -name Image-dtb -exec sh -c \
+                'printf "| %s | %s |\n" "$1" "$(du -h "$1" | cut -f1)"' _ {} \;
+            else
+              echo "没有生成产物。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
