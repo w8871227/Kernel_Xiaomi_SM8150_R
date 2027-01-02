@@ -7,7 +7,7 @@ on:
         description: '选择要编译的机型 (CAF 16400)'
         required: true
         type: choice
-        default: raphael
+        default: cepheus
         options:
           - raphael
           - cepheus
@@ -34,9 +34,9 @@ jobs:
 
     env:
       CLANG_URL: https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz
-      KERNEL_REF: caf-16400
-      SUKISU_REPO: SukiSU-Nova/SukiSU-Nova
-      SUKISU_REF: builtin
+      KERNEL_REF: caf-16400-bakasu
+      BAKASU_REPO: Baka-SU/BakaSU
+      BAKASU_REF: main
 
     steps:
       - name: Checkout CI scripts (VK-VI)
@@ -53,11 +53,11 @@ jobs:
           fetch-depth: 1
           path: src
 
-      - name: Checkout SukiSU-Nova (builtin)
+      - name: Checkout BakaSU (main)
         uses: actions/checkout@v7
         with:
-          repository: ${{ env.SUKISU_REPO }}
-          ref: ${{ env.SUKISU_REF }}
+          repository: ${{ env.BAKASU_REPO }}
+          ref: ${{ env.BAKASU_REF }}
           fetch-depth: 1
           path: KernelSU
 
@@ -81,8 +81,7 @@ jobs:
           chmod +x src/build-image-dtb.sh
           # drivers/kernelsu 符号链接指向 ../../KernelSU/kernel
           ls -l src/drivers/kernelsu
-          git -C KernelSU apply ../ci/.ci/sukisu-nova-builtin-4.14-compat.patch
-          echo "KernelSU: $(git -C KernelSU rev-parse --short HEAD)"
+          echo "BakaSU: $(git -C KernelSU rev-parse --short HEAD)"
 
       - name: Install build dependencies
         run: |
